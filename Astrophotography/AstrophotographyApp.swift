@@ -17,6 +17,10 @@ struct AstroCameraApp: App {
     @State private var isPreparingCamera = false
 
     init() {
+        // 1. Инициализируем логгер первым делом — создаст Documents/crash-log.txt
+        CrashLogger.shared.setup()
+        CrashLogger.shared.writeToFile(message: "App launched")
+
         let completed = UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
         let status = AVCaptureDevice.authorizationStatus(for: .video)
 
