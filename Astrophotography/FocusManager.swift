@@ -26,7 +26,9 @@ final class FocusManager: ObservableObject {
     func startMonitoring() {
         stopMonitoring()
         let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            self?.refresh()
+            Task { @MainActor [weak self] in
+                self?.refresh()
+            }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -113,7 +115,9 @@ final class FocusManager: ObservableObject {
 
         lensApplyWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            self?.applyPendingLensPosition()
+            Task { @MainActor in
+                self?.applyPendingLensPosition()
+            }
         }
         lensApplyWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
@@ -145,7 +149,9 @@ final class FocusManager: ObservableObject {
 
     private func scheduleAutoLock() {
         let work = DispatchWorkItem { [weak self] in
-            self?.lockCurrent()
+            Task { @MainActor in
+                self?.lockCurrent()
+            }
         }
         lockWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
@@ -168,7 +174,6 @@ final class FocusManager: ObservableObject {
         case .locked: focusModeText = "locked"
         case .autoFocus: focusModeText = "autoFocus"
         case .continuousAutoFocus: focusModeText = "continuousAuto"
-        case .unlocked: focusModeText = "unlocked"
         @unknown default: focusModeText = "unknown"
         }
         isLocked = (device.focusMode == .locked)
