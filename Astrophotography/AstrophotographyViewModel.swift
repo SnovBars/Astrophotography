@@ -10,12 +10,11 @@ final class AstrophotographyViewModel: ObservableObject {
     @Published var shutterSpeedSeconds: Double = 0.1
     @Published var previewLayer: AVCaptureVideoPreviewLayer?
     @Published var isSessionRunning: Bool = false
-    
+
     @Published var burstCount: Double = 10
     @Published var isBursting: Bool = false
     @Published var burstProgress: Int = 0
-    
-    // ✅ Новая переменная для названия сессии
+
     @Published var sessionName: String = ""
 
     // MARK: - Dependencies
@@ -25,6 +24,10 @@ final class AstrophotographyViewModel: ObservableObject {
     // MARK: - Computed
     var shutterSpeedCMTime: CMTime {
         CMTime(seconds: shutterSpeedSeconds, preferredTimescale: 1000)
+    }
+
+    var videoDevice: AVCaptureDevice? {
+        cameraManager.videoDevice
     }
 
     init() {
@@ -72,33 +75,46 @@ final class AstrophotographyViewModel: ObservableObject {
         cameraManager.setManualExposure(iso: iso, shutterSpeed: shutterSpeedCMTime)
     }
 
-    // MARK: - Burst Capture (с созданием папки)
-    func startBurstCapture() async {
+    // MARK: - Burst Capture
+    func startBurstCapture(metadata: [String: Any]? = nil) async {
         guard !isBursting else { return }
         isBursting = true
         burstProgress = 0
-        
-        // ✅ Определяем имя папки: либо введённое, либо дата/время
+
         let trimmedName = sessionName.trimmingCharacters(in: .whitespacesAndNewlines)
         let folderName: String
-        
+
         if trimmedName.isEmpty {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
             folderName = "Session_\(formatter.string(from: Date()))"
         } else {
-            // Очищаем от недопустимых символов
             let invalidCharacters = CharacterSet(charactersIn: ":/\\?%*|\"<>")
             folderName = trimmedName.components(separatedBy: invalidCharacters).joined(separator: "_")
         }
-        
+
+        let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let folderURL = documentsURL.appendingPathComponent(folderName, isDirectory: true)
+
+        do {
+            if !FileManager.default.fileExists(atPath: folderURL.path) {
+                try FileManager.default.createDirectory(
+                    at: folderURL,
+                    withIntermediateDirectories: true,
+                    attributes: nil
+                )
+            }
+            try saveMetadata(metadata, to: folderURL)
+        } catch {
+            print("Ошибка подготовки папки/метаданных: \(error)")
+        }
+
         let totalShots = Int(burstCount)
-        
+
         for i in 1...totalShots {
             do {
                 let rawData = try await cameraManager.capturePhoto()
-                // ✅ Передаём имя папки в функцию сохранения
-                try saveRawToDocuments(rawData, index: i, folderName: folderName)
+                try saveRawToDocuments(rawData, index: i, folderURL: folderURL)
                 burstProgress = i
                 try await Task.sleep(nanoseconds: 300_000_000)
             } catch {
@@ -109,24 +125,28 @@ final class AstrophotographyViewModel: ObservableObject {
         isBursting = false
     }
 
-    // ✅ Обновлённая функция сохранения (создаёт папку)
-    private func saveRawToDocuments(_ data: Data, index: Int, folderName: String) throws {
-        let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let folderURL = documentsURL.appendingPathComponent(folderName, isDirectory: true)
-        
-        // Создаём папку, если её ещё нет (согласно документации Apple)
-        // withIntermediateDirectories: true создаёт все промежуточные папки, если нужно
-        if !FileManager.default.fileExists(atPath: folderURL.path) {
-            try FileManager.default.createDirectory(
-                at: folderURL,
-                withIntermediateDirectories: true,
-                attributes: nil
-            )
-        }
-        
+    private func saveRawToDocuments(_ data: Data, index: Int, folderURL: URL) throws {
         let fileName = String(format: "astro_%03d.dng", index)
         let fileURL = folderURL.appendingPathComponent(fileName)
         try data.write(to: fileURL)
-        print("Сохранено: \(folderName)/\(fileName)")
+        print("Сохранено: \(folderURL.lastPathComponent)/\(fileName)")
+    }
+
+    private func saveMetadata(_ metadata: [String: Any]?, to folderURL: URL) throws {
+        guard var meta = metadata else { return }
+
+        meta["camera"] = [
+            "iso": iso,
+            "shutter_sec": shutterSpeedSeconds,
+            "burst_count": Int(burstCount)
+        ]
+
+        let data = try JSONSerialization.data(
+            withJSONObject: meta,
+            options: [.prettyPrinted, .sortedKeys]
+        )
+        let fileURL = folderURL.appendingPathComponent("session_meta.json")
+        try data.write(to: fileURL)
+        print("Сохранены метаданные: \(fileURL.lastPathComponent)")
     }
 }

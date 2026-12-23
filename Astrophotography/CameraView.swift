@@ -1,22 +1,34 @@
 import SwiftUI
 import AVFoundation
-import CoreMotion
 
 struct CameraView: View {
     @EnvironmentObject var viewModel: AstrophotographyViewModel
     @Binding var appState: AppState
-    @StateObject private var motionManager = CoreMotionManager()
+
+    @StateObject private var sensorMonitor = SensorMonitor()
+    @StateObject private var focusManager = FocusManager()
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            CameraPreviewView(session: viewModel.cameraManager.session)
-                .ignoresSafeArea()
-                .overlay(alignment: .topLeading) { gridAndHorizonOverlay }
+            CameraPreviewView(session: viewModel.cameraManager.session) { devicePoint in
+                focusManager.tapToFocus(devicePoint: devicePoint)
+            }
+            .ignoresSafeArea()
+            .overlay(alignment: .topLeading) { gridAndHorizonOverlay }
+            .overlay(alignment: .topTrailing) {
+                SensorPanelView(monitor: sensorMonitor)
+                    .padding(.top, 50)
+                    .padding(.trailing, 12)
+            }
 
-            VStack {
+            VStack(spacing: 8) {
                 Spacer()
+
+                FocusPanelView(focus: focusManager)
+                    .padding(.horizontal)
+
                 controlPanel
                     .padding()
                     .background(.ultraThinMaterial)
@@ -26,17 +38,31 @@ struct CameraView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            motionManager.startUpdates()
+            sensorMonitor.start()
+            if viewModel.isSessionRunning, let device = viewModel.videoDevice {
+                focusManager.attach(device: device)
+                focusManager.startMonitoring()
+            }
         }
         .onDisappear {
-            motionManager.stopUpdates()
+            sensorMonitor.stop()
+            focusManager.stopMonitoring()
             viewModel.stopSession()
+        }
+        .onChange(of: viewModel.isSessionRunning) { _, running in
+            if running, let device = viewModel.videoDevice {
+                focusManager.attach(device: device)
+                focusManager.startMonitoring()
+            } else if !running {
+                focusManager.stopMonitoring()
+            }
         }
         .onChange(of: viewModel.iso) { _, _ in viewModel.updateExposure() }
         .onChange(of: viewModel.shutterSpeedSeconds) { _, _ in viewModel.updateExposure() }
     }
 
     // MARK: - Overlay
+
     private var gridAndHorizonOverlay: some View {
         GeometryReader { geo in
             ZStack {
@@ -54,9 +80,9 @@ struct CameraView: View {
                 .stroke(Color.white.opacity(0.3), lineWidth: 1)
 
                 VStack {
-                    Text("⏤ \(Int(motionManager.roll))° ⏤")
+                    Text("⏤ \(Int(sensorMonitor.rollDeg ?? 0))° ⏤")
                         .font(.caption)
-                        .foregroundColor(abs(motionManager.roll) < 1 ? .green : .red)
+                        .foregroundColor(abs(sensorMonitor.rollDeg ?? 0) < 1 ? .green : .red)
                         .padding(4)
                         .background(.black.opacity(0.6))
                         .cornerRadius(6)
@@ -68,6 +94,7 @@ struct CameraView: View {
     }
 
     // MARK: - Control Panel
+
     private var controlPanel: some View {
         VStack(spacing: 12) {
             HStack {
@@ -81,7 +108,7 @@ struct CameraView: View {
                     step: 1,
                     formatter: { String(format: "%.0f", $0) }
                 )
-                
+
                 controlSlider(
                     title: "Shutter",
                     value: $viewModel.shutterSpeedSeconds,
@@ -90,7 +117,7 @@ struct CameraView: View {
                     formatter: { String(format: "%.3f s", $0) }
                 )
             }
-            
+
             controlSlider(
                 title: "Кадров (RAW)",
                 value: $viewModel.burstCount,
@@ -98,8 +125,7 @@ struct CameraView: View {
                 step: 1,
                 formatter: { String(format: "%.0f", $0) }
             )
-            
-            // ✅ Поле для ввода названия сессии
+
             TextField("Название сессии (или оставь пустым для даты)", text: $viewModel.sessionName)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -107,7 +133,7 @@ struct CameraView: View {
                 .padding(.horizontal)
                 .disabled(viewModel.isBursting)
                 .opacity(viewModel.isBursting ? 0.5 : 1.0)
-            
+
             if viewModel.isBursting {
                 Text("Съемка: \(viewModel.burstProgress) / \(Int(viewModel.burstCount))")
                     .foregroundColor(.green)
@@ -116,7 +142,10 @@ struct CameraView: View {
             }
 
             Button {
-                Task { await viewModel.startBurstCapture() }
+                focusManager.lockCurrent {
+                    let metadata = sensorMonitor.makeMetadata()
+                    Task { await viewModel.startBurstCapture(metadata: metadata) }
+                }
             } label: {
                 Text(viewModel.isBursting ? "Идет съемка..." : "Старт серии (RAW)")
                     .frame(maxWidth: .infinity)
@@ -143,38 +172,5 @@ struct CameraView: View {
             Slider(value: value, in: range, step: step)
                 .tint(.white)
         }
-    }
-}
-
-// MARK: - Camera Preview
-struct CameraPreviewView: UIViewRepresentable {
-    let session: AVCaptureSession
-
-    func makeUIView(context: Context) -> PreviewUIView {
-        let view = PreviewUIView()
-        view.attach(session)
-        return view
-    }
-
-    func updateUIView(_ uiView: PreviewUIView, context: Context) {
-        uiView.attach(session)
-    }
-}
-
-final class PreviewUIView: UIView {
-    override class var layerClass: AnyClass {
-        AVCaptureVideoPreviewLayer.self
-    }
-
-    var previewLayer: AVCaptureVideoPreviewLayer {
-        layer as! AVCaptureVideoPreviewLayer
-    }
-
-    func attach(_ session: AVCaptureSession) {
-        backgroundColor = .black
-        if previewLayer.session !== session {
-            previewLayer.session = session
-        }
-        previewLayer.videoGravity = .resizeAspectFill
     }
 }

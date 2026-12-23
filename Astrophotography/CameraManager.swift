@@ -36,6 +36,10 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
     private let continuationLock = NSLock()
     private var photoContinuation: CheckedContinuation<Data, Error>?
 
+    var videoDevice: AVCaptureDevice? {
+        videoDeviceInput?.device
+    }
+
     // MARK: - Permission
     static func currentCameraPermission() -> AVAuthorizationStatus {
         AVCaptureDevice.authorizationStatus(for: .video)
@@ -90,12 +94,6 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
 
                 if self.session.canAddOutput(self.photoOutput) {
                     self.session.addOutput(self.photoOutput)
-                    
-                    // Включаем поддержку RAW (DNG), если устройство её поддерживает
-                    if !self.photoOutput.availableRawPhotoPixelFormatTypes.isEmpty {
-                        // Достаточно того, что мы добавляем photoOutput в сессию.
-                        // Формат RAW будет выбран при создании AVCapturePhotoSettings в capturePhoto().
-                    }
 
                     if #available(iOS 17.0, *) {
                         if let maxDim = camera.activeFormat.supportedMaxPhotoDimensions.first {
@@ -176,7 +174,7 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
     // MARK: - Capture
     func capturePhoto() async throws -> Data {
         CrashLogger.shared.writeToFile(message: "Capture started.")
-        
+
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             continuationLock.lock()
             let alreadyCapturing = (photoContinuation != nil)
@@ -191,7 +189,7 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
 
             sessionQueue.async { [weak self] in
                 guard let self = self else { return }
-                
+
                 guard self.isSessionConfigured, self.session.isRunning else {
                     CrashLogger.shared.writeToFile(message: "Error: session not configured or not running.")
                     self.finishCapture(with: .failure(CameraError.sessionNotConfigured))
@@ -202,7 +200,6 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
                 if let device = self.videoDeviceInput?.device {
                     do {
                         try device.lockForConfiguration()
-                        // Принудительно ставим 1.0, даже если кажется, что уже 1.0
                         device.videoZoomFactor = 1.0
                         device.unlockForConfiguration()
                         CrashLogger.shared.writeToFile(message: "Zoom factor forcibly set to 1.0")
@@ -210,7 +207,7 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
                         CrashLogger.shared.writeToFile(message: "Error resetting zoom: \(error.localizedDescription)")
                     }
                 }
-                
+
                 if let connection = self.photoOutput.connection(with: .video) {
                     connection.isEnabled = true
                     CrashLogger.shared.writeToFile(message: "Video connection enabled.")
@@ -226,11 +223,10 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
                     CrashLogger.shared.writeToFile(message: "RAW not available. Using JPEG.")
                 }
 
-                // ВАЖНО: Для RAW не ставим .quality, это может вызвать конфликт пайплайна
                 if settings.rawPhotoPixelFormatType == 0 {
                     settings.photoQualityPrioritization = .quality
                 }
-                
+
                 // 3. НЕ трогаем maxPhotoDimensions для RAW
                 if #available(iOS 17.0, *), settings.rawPhotoPixelFormatType == 0 {
                     let maxDim = self.photoOutput.maxPhotoDimensions
@@ -242,7 +238,7 @@ final class CameraManager: NSObject, ObservableObject, @unchecked Sendable {
 
                 // 4. Логируем прямо перед вызовом
                 CrashLogger.shared.writeToFile(message: "About to call photoOutput.capturePhoto")
-                
+
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
         }

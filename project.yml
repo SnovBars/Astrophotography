@@ -17,5 +17,6 @@ targets:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: "Нам нужна камера для съёмки звёзд и ночного неба."
         NSPhotoLibraryAddUsageDescription: "Нам нужно разрешение, чтобы сохранять ваши астрономические снимки в галерею."
+        NSLocationWhenInUseUsageDescription: "Нам нужен GPS и компас для точного позиционирования звёзд и метаданных съёмки."
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
