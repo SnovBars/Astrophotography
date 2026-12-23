@@ -9,12 +9,12 @@ targets:
     sources: [Astrophotography]
     settings:
       SWIFT_OBJC_BRIDGING_HEADER: Astrophotography/Astrophotography-Bridging-Header.h
-      PRODUCT_BUNDLE_IDENTIFIER: com.nikita.astrocameramod
+      PRODUCT_BUNDLE_IDENTIFIER: com.nikita.Astrophotography
     info:
       path: Astrophotography/Info.plist
       properties:
-        CFBundleDisplayName: AstroCamera
-        CFBundleName: AstroCamera
+        CFBundleDisplayName: Astrophotography
+        CFBundleName: Astrophotography
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
@@ -22,5 +22,6 @@ targets:
         NSCameraUsageDescription: "Нам нужна камера для съёмки звёзд и ночного неба."
         NSPhotoLibraryAddUsageDescription: "Нам нужно разрешение, чтобы сохранять ваши астрономические снимки в галерею."
         NSLocationWhenInUseUsageDescription: "Нам нужен GPS и компас для точного позиционирования звёзд и метаданных съёмки."
+        NSMotionUsageDescription: "Нам нужен доступ к датчикам движения (гироскоп, акселерометр, барометр) для определения наклона и высоты при астрофотосъёмке."
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

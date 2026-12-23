@@ -2,10 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key>
-    <string>com.nikita.astrocameramod</string>
+    <key>CFBundleDisplayName</key>
+    <string>Astrophotography</string>
     <key>CFBundleName</key>
-    <string>AstroCamera</string>
+    <string>Astrophotography</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.nikita.Astrophotography</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundlePackageType</key>
@@ -25,13 +27,22 @@
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
-        <string>UIInterfaceOrientationPortraitUpsideDown</string>
     </array>
+    <key>UIRequiresFullScreen</key>
+    <true/>
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>UIFileSharingEnabled</key>
+    <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
     <key>NSCameraUsageDescription</key>
     <string>Нам нужна камера для съёмки звёзд и ночного неба.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Нам нужно разрешение, чтобы сохранять ваши астрономические снимки в галерею.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Нам нужен GPS и компас для точного позиционирования звёзд и метаданных съёмки.</string>
+    <key>NSMotionUsageDescription</key>
+    <string>Нам нужен доступ к датчикам движения (гироскоп, акселерометр, барометр) для определения наклона и высоты при астрофотосъёмке.</string>
 </dict>
 </plist>
