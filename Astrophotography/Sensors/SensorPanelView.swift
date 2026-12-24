@@ -1,28 +1,69 @@
 import SwiftUI
 
-struct SensorPanelView: View {
+// MARK: - Компактный чип сверху
+
+struct SensorChipView: View {
     @ObservedObject var monitor: SensorMonitor
-    @State private var expanded = false
+    var onTap: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "antenna.radiowaves.left.and.right")
-                    Text("Датчики")
-                    Spacer()
-                    Text(compactSummary).foregroundStyle(.secondary)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+        Button(action: onTap) {
+            HStack(spacing: 8) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.caption)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(coordText)
+                        .font(.caption2.monospacedDigit())
+                    Text(headingText)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
-                .font(.system(.caption, design: .monospaced))
             }
-            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .glassSurface(cornerRadius: 14, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
 
-            if expanded {
-                Divider()
+    private var coordText: String {
+        let lat = monitor.latitude.map { String(format: "%.4f", $0) } ?? "—"
+        let lon = monitor.longitude.map { String(format: "%.4f", $0) } ?? "—"
+        return "\(lat), \(lon)"
+    }
 
+    private var headingText: String {
+        let h = monitor.trueHeading.map { String(format: "H:%.0f°", $0) } ?? "H:—"
+        return h
+    }
+}
+
+// MARK: - Выезжающая панель
+
+struct SensorSidePanel: View {
+    @ObservedObject var monitor: SensorMonitor
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Датчики")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    withAnimation(.snappy) { isPresented = false }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding()
+
+            Divider()
+
+            ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
                     section("GPS")
                     row("lat", monitor.latitude, "%.6f")
@@ -53,27 +94,31 @@ struct SensorPanelView: View {
                     }
                     .font(.caption)
                     .buttonStyle(.bordered)
-                    .padding(.top, 4)
+                    .padding(.top, 6)
                 }
+                .padding()
             }
         }
-        .padding(10)
-        .frame(maxWidth: 280, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var compactSummary: String {
-        let lat = monitor.latitude.map { String(format: "%.4f", $0) } ?? "—"
-        let lon = monitor.longitude.map { String(format: "%.4f", $0) } ?? "—"
-        let h = monitor.trueHeading.map { String(format: "%.0f°", $0) } ?? "—"
-        return "\(lat),\(lon) H:\(h)"
+        .frame(width: 300)
+        .frame(maxHeight: .infinity)
+        .glassPanel(cornerRadius: 24)
+        .padding(.vertical, 60)
+        .padding(.trailing, 12)
+        .gesture(
+            DragGesture(minimumDistance: 30)
+                .onEnded { value in
+                    if value.translation.width > 60 {
+                        withAnimation(.snappy) { isPresented = false }
+                    }
+                }
+        )
     }
 
     private func section(_ title: String) -> some View {
         Text(title)
-            .font(.system(.caption2, design: .monospaced))
+            .font(.caption2)
             .foregroundStyle(.secondary)
-            .padding(.top, 2)
+            .padding(.top, 6)
     }
 
     private func row(_ title: String, _ value: Double?, _ format: String, _ unit: String = "") -> some View {
@@ -82,6 +127,6 @@ struct SensorPanelView: View {
             Spacer()
             Text(value.map { String(format: format, $0) + unit } ?? "—")
         }
-        .font(.system(.caption, design: .monospaced))
+        .font(.caption.monospacedDigit())
     }
 }

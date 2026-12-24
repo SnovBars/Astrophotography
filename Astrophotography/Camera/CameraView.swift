@@ -8,35 +8,69 @@ struct CameraView: View {
     @StateObject private var sensorMonitor = SensorMonitor()
     @StateObject private var focusManager = FocusManager()
 
+    @State private var showSensorPanel = false
+    @State private var showSettingsSheet = false
+    @State private var selectedMode: CameraMode = .photo
+
+    enum CameraMode: String, CaseIterable {
+        case video = "ВИДЕО"
+        case photo = "ФОТО"
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
+            // 1. Превью камеры + сетка/горизонт
             CameraPreviewView(session: viewModel.cameraManager.session) { devicePoint in
                 focusManager.tapToFocus(devicePoint: devicePoint)
             }
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) { gridAndHorizonOverlay }
-            .overlay(alignment: .topTrailing) {
-                SensorPanelView(monitor: sensorMonitor)
-                    .padding(.top, 50)
+
+            // 2. Верхний правый чип датчиков
+            VStack {
+                HStack {
+                    Spacer()
+                    SensorChipView(monitor: sensorMonitor) {
+                        showSensorPanel.toggle()
+                    }
                     .padding(.trailing, 12)
+                    .padding(.top, 50)
+                }
+                Spacer()
             }
 
-            VStack(spacing: 8) {
+            // 3. Нижняя зона управления (как в стоковой камере)
+            VStack(spacing: 0) {
                 Spacer()
 
-                FocusPanelView(focus: focusManager)
-                    .padding(.horizontal)
+                // Строка статуса + кнопка шторки
+                HStack(spacing: 12) {
+                    statusPill
+                    Spacer()
+                    settingsButton
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
 
-                controlPanel
-                    .padding()
-                    .background(.ultraThinMaterial)
-                    .cornerRadius(20)
-                    .padding(.horizontal)
+                // Кнопка съёмки + переключатель режимов
+                bottomBar
+                    .padding(.bottom, 18)
             }
         }
         .preferredColorScheme(.dark)
+        .overlay(alignment: .trailing) {
+            if showSensorPanel {
+                SensorSidePanel(monitor: sensorMonitor, isPresented: $showSensorPanel)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .sheet(isPresented: $showSettingsSheet) {
+            ManualSettingsSheet(viewModel: viewModel, focusManager: focusManager)
+                .presentationDetents([.medium, .large])
+                .presentationBackground(.clear)
+        }
         .onAppear {
             sensorMonitor.start()
             if viewModel.isSessionRunning, let device = viewModel.videoDevice {
@@ -77,100 +111,141 @@ struct CameraView: View {
                     path.move(to: CGPoint(x: 0, y: 2 * h / 3))
                     path.addLine(to: CGPoint(x: w, y: 2 * h / 3))
                 }
-                .stroke(Color.white.opacity(0.3), lineWidth: 1)
+                .stroke(Color.white.opacity(0.22), lineWidth: 0.5)
 
                 VStack {
                     Text("⏤ \(Int(sensorMonitor.rollDeg ?? 0))° ⏤")
-                        .font(.caption)
+                        .font(.caption2.monospacedDigit())
                         .foregroundColor(abs(sensorMonitor.rollDeg ?? 0) < 1 ? .green : .red)
-                        .padding(4)
-                        .background(.black.opacity(0.6))
-                        .cornerRadius(6)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .glassSurface(cornerRadius: 8)
                     Spacer()
                 }
-                .padding(.top, 50)
+                .padding(.top, 100)
             }
         }
     }
 
-    // MARK: - Control Panel
+    // MARK: - Status Pill
 
-    private var controlPanel: some View {
+    private var statusPill: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(viewModel.isBursting ? .red : .green)
+                .frame(width: 6, height: 6)
+            Text(statusText)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.9))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .glassSurface(cornerRadius: 14)
+    }
+
+    private var statusText: String {
+        if viewModel.isBursting {
+            return "RAW \(viewModel.burstProgress)/\(Int(viewModel.burstCount))"
+        }
+        return "ISO \(Int(viewModel.iso)) · \(String(format: "%.3f", viewModel.shutterSpeedSeconds))s · \(Int(viewModel.burstCount)) RAW"
+    }
+
+    private var settingsButton: some View {
+        Button {
+            showSettingsSheet = true
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .glassSurface(cornerRadius: 21, interactive: true)
+        }
+    }
+
+    // MARK: - Bottom Bar (в стиле стоковой камеры)
+
+    private var bottomBar: some View {
         VStack(spacing: 12) {
-            HStack {
-                controlSlider(
-                    title: "ISO",
-                    value: Binding(
-                        get: { Double(viewModel.iso) },
-                        set: { viewModel.iso = Float($0) }
-                    ),
-                    range: 16...800,
-                    step: 1,
-                    formatter: { String(format: "%.0f", $0) }
-                )
-
-                controlSlider(
-                    title: "Shutter",
-                    value: $viewModel.shutterSpeedSeconds,
-                    range: 0.001...1.0,
-                    step: 0.001,
-                    formatter: { String(format: "%.3f s", $0) }
-                )
-            }
-
-            controlSlider(
-                title: "Кадров (RAW)",
-                value: $viewModel.burstCount,
-                range: 1...100,
-                step: 1,
-                formatter: { String(format: "%.0f", $0) }
-            )
-
-            TextField("Название сессии (или оставь пустым для даты)", text: $viewModel.sessionName)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .disabled(viewModel.isBursting)
-                .opacity(viewModel.isBursting ? 0.5 : 1.0)
-
-            if viewModel.isBursting {
-                Text("Съемка: \(viewModel.burstProgress) / \(Int(viewModel.burstCount))")
-                    .foregroundColor(.green)
-                    .font(.caption)
-                    .bold()
-            }
-
-            Button {
-                focusManager.lockCurrent {
-                    let metadata = sensorMonitor.makeMetadata()
-                    Task { await viewModel.startBurstCapture(metadata: metadata) }
+            // Переключатель режимов (как в стоковой камере)
+            HStack(spacing: 4) {
+                ForEach(CameraMode.allCases, id: \.self) { mode in
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedMode = mode
+                        }
+                    } label: {
+                        Text(mode.rawValue)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(selectedMode == mode ? .yellow : .white.opacity(0.7))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.plain)
                 }
-            } label: {
-                Text(viewModel.isBursting ? "Идет съемка..." : "Старт серии (RAW)")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(viewModel.isBursting ? .gray : .white)
-            .disabled(viewModel.isBursting)
-        }
-        .buttonStyle(.bordered)
-        .tint(.white)
-    }
+            .padding(4)
+            .glassSurface(cornerRadius: 22)
 
-    private func controlSlider(
-        title: String,
-        value: Binding<Double>,
-        range: ClosedRange<Double>,
-        step: Double,
-        formatter: @escaping (Double) -> String = { "\($0)" }
-    ) -> some View {
-        VStack {
-            Text("\(title): \(formatter(value.wrappedValue))")
-                .font(.caption)
-            Slider(value: value, in: range, step: step)
-                .tint(.white)
+            // Кнопка съёмки + миниатюра/настройки
+            HStack {
+                // Левая кнопка — заглушка под миниатюру/настройки (пока просто иконка)
+                Button {
+                    // можно позже открыть последний кадр
+                } label: {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .glassSurface(cornerRadius: 26, interactive: true)
+                }
+                .opacity(0.0) // визуально скрыта, чтобы не перегружать; можно включить позже
+
+                Spacer()
+
+                // Кнопка съёмки серии
+                Button {
+                    focusManager.lockCurrent {
+                        let metadata = sensorMonitor.makeMetadata()
+                        Task { await viewModel.startBurstCapture(metadata: metadata) }
+                    }
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(.white)
+                            .frame(width: 78, height: 78)
+                        if viewModel.isBursting {
+                            ProgressView()
+                                .tint(.black)
+                        }
+                    }
+                    .overlay {
+                        if #available(iOS 26.0, *) {
+                            Circle()
+                                .strokeBorder(.white.opacity(0.35), lineWidth: 2)
+                                .frame(width: 86, height: 86)
+                        }
+                    }
+                }
+                .disabled(viewModel.isBursting)
+
+                Spacer()
+
+                // Правая кнопка — переключение фокуса
+                Button {
+                    if focusManager.isLocked {
+                        focusManager.unlockAuto()
+                    } else {
+                        focusManager.lockCurrent()
+                    }
+                } label: {
+                    Image(systemName: focusManager.isLocked ? "lock.fill" : "lock.open")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .glassSurface(cornerRadius: 26, interactive: true)
+                }
+            }
+            .padding(.horizontal, 28)
         }
     }
 }
