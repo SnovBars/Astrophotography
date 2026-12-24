@@ -10,30 +10,25 @@ struct CameraView: View {
 
     @State private var showSensorPanel = false
     @State private var showSettingsSheet = false
-    @State private var selectedMode: CameraMode = .photo
-
-    enum CameraMode: String, CaseIterable {
-        case video = "ВИДЕО"
-        case photo = "ФОТО"
-    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // 1. Превью камеры + сетка/горизонт
             CameraPreviewView(session: viewModel.cameraManager.session) { devicePoint in
                 focusManager.tapToFocus(devicePoint: devicePoint)
             }
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) { gridAndHorizonOverlay }
 
-            // 2. Верхний правый чип датчиков
+            // Верхний правый чип датчиков
             VStack {
                 HStack {
                     Spacer()
                     SensorChipView(monitor: sensorMonitor) {
-                        showSensorPanel.toggle()
+                        withAnimation(.snappy(duration: 0.25)) {
+                            showSensorPanel = true
+                        }
                     }
                     .padding(.trailing, 12)
                     .padding(.top, 50)
@@ -41,22 +36,26 @@ struct CameraView: View {
                 Spacer()
             }
 
-            // 3. Нижняя зона управления (как в стоковой камере)
-            VStack(spacing: 0) {
+            // Нижняя зона управления
+            VStack(spacing: 14) {
                 Spacer()
 
-                // Строка статуса + кнопка шторки
                 HStack(spacing: 12) {
                     statusPill
                     Spacer()
                     settingsButton
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 12)
 
-                // Кнопка съёмки + переключатель режимов
-                bottomBar
-                    .padding(.bottom, 18)
+                ZStack {
+                    shutterButton
+                    HStack {
+                        Spacer()
+                        lockFocusButton
+                    }
+                    .padding(.horizontal, 28)
+                }
+                .padding(.bottom, 22)
             }
         }
         .preferredColorScheme(.dark)
@@ -69,7 +68,7 @@ struct CameraView: View {
         .sheet(isPresented: $showSettingsSheet) {
             ManualSettingsSheet(viewModel: viewModel, focusManager: focusManager)
                 .presentationDetents([.medium, .large])
-                .presentationBackground(.clear)
+                .presentationDragIndicator(.visible)
         }
         .onAppear {
             sensorMonitor.start()
@@ -117,9 +116,9 @@ struct CameraView: View {
                     Text("⏤ \(Int(sensorMonitor.rollDeg ?? 0))° ⏤")
                         .font(.caption2.monospacedDigit())
                         .foregroundColor(abs(sensorMonitor.rollDeg ?? 0) < 1 ? .green : .red)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .glassSurface(cornerRadius: 8)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .glassSurface(cornerRadius: 10)
                     Spacer()
                 }
                 .padding(.top, 100)
@@ -136,7 +135,7 @@ struct CameraView: View {
                 .frame(width: 6, height: 6)
             Text(statusText)
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(.white.opacity(0.95))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -162,90 +161,49 @@ struct CameraView: View {
         }
     }
 
-    // MARK: - Bottom Bar (в стиле стоковой камеры)
+    // MARK: - Shutter & Focus Lock
 
-    private var bottomBar: some View {
-        VStack(spacing: 12) {
-            // Переключатель режимов (как в стоковой камере)
-            HStack(spacing: 4) {
-                ForEach(CameraMode.allCases, id: \.self) { mode in
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            selectedMode = mode
-                        }
-                    } label: {
-                        Text(mode.rawValue)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(selectedMode == mode ? .yellow : .white.opacity(0.7))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.plain)
+    private var shutterButton: some View {
+        Button {
+            focusManager.lockCurrent {
+                let metadata = sensorMonitor.makeMetadata()
+                Task { await viewModel.startBurstCapture(metadata: metadata) }
+            }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(.white)
+                    .frame(width: 76, height: 76)
+
+                if viewModel.isBursting {
+                    ProgressView()
+                        .tint(.black)
+                        .scaleEffect(1.1)
                 }
             }
-            .padding(4)
-            .glassSurface(cornerRadius: 22)
-
-            // Кнопка съёмки + миниатюра/настройки
-            HStack {
-                // Левая кнопка — заглушка под миниатюру/настройки (пока просто иконка)
-                Button {
-                    // можно позже открыть последний кадр
-                } label: {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
-                        .glassSurface(cornerRadius: 26, interactive: true)
-                }
-                .opacity(0.0) // визуально скрыта, чтобы не перегружать; можно включить позже
-
-                Spacer()
-
-                // Кнопка съёмки серии
-                Button {
-                    focusManager.lockCurrent {
-                        let metadata = sensorMonitor.makeMetadata()
-                        Task { await viewModel.startBurstCapture(metadata: metadata) }
-                    }
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(.white)
-                            .frame(width: 78, height: 78)
-                        if viewModel.isBursting {
-                            ProgressView()
-                                .tint(.black)
-                        }
-                    }
-                    .overlay {
-                        if #available(iOS 26.0, *) {
-                            Circle()
-                                .strokeBorder(.white.opacity(0.35), lineWidth: 2)
-                                .frame(width: 86, height: 86)
-                        }
-                    }
-                }
-                .disabled(viewModel.isBursting)
-
-                Spacer()
-
-                // Правая кнопка — переключение фокуса
-                Button {
-                    if focusManager.isLocked {
-                        focusManager.unlockAuto()
-                    } else {
-                        focusManager.lockCurrent()
-                    }
-                } label: {
-                    Image(systemName: focusManager.isLocked ? "lock.fill" : "lock.open")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
-                        .glassSurface(cornerRadius: 26, interactive: true)
-                }
+            .overlay {
+                Circle()
+                    .strokeBorder(.white.opacity(0.35), lineWidth: 2)
+                    .frame(width: 84, height: 84)
             }
-            .padding(.horizontal, 28)
+        }
+        .disabled(viewModel.isBursting)
+        .buttonStyle(.plain)
+    }
+
+    private var lockFocusButton: some View {
+        Button {
+            if focusManager.isLocked {
+                focusManager.unlockAuto()
+            } else {
+                focusManager.lockCurrent()
+            }
+        } label: {
+            Image(systemName: focusManager.isLocked ? "lock.fill" : "lock.open")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 50, height: 50)
+                .glassSurface(cornerRadius: 25, interactive: true)
         }
     }
 }
