@@ -76,7 +76,11 @@ final class AstrophotographyViewModel: ObservableObject {
     }
 
     // MARK: - Burst Capture
-    func startBurstCapture(metadata: [String: Any]? = nil) async {
+
+    /// Запускает серию RAW-кадров.
+    /// `metadataProvider` вызывается на старте, каждые 100 кадров и в конце серии,
+    /// чтобы зафиксировать изменение атмосферного давления и других датчиков со временем.
+    func startBurstCapture(metadataProvider: (() -> [String: Any]?)? = nil) async {
         guard !isBursting else { return }
         isBursting = true
         burstProgress = 0
@@ -104,7 +108,15 @@ final class AstrophotographyViewModel: ObservableObject {
                     attributes: nil
                 )
             }
-            try saveMetadata(metadata, to: folderURL)
+
+            // Начальный срез датчиков (0 кадров)
+            let initialMeta = metadataProvider?()
+            try saveMetadata(
+                initialMeta,
+                to: folderURL,
+                fileName: "session_meta.json",
+                frameIndex: 0
+            )
         } catch {
             print("Ошибка подготовки папки/метаданных: \(error)")
         }
@@ -116,12 +128,37 @@ final class AstrophotographyViewModel: ObservableObject {
                 let rawData = try await cameraManager.capturePhoto()
                 try saveRawToDocuments(rawData, index: i, folderURL: folderURL)
                 burstProgress = i
+
+                // Каждые 100 кадров — свежий срез датчиков
+                if i % 100 == 0 {
+                    let snapshot = metadataProvider?()
+                    try? saveMetadata(
+                        snapshot,
+                        to: folderURL,
+                        fileName: String(format: "session_meta_%03d.json", i),
+                        frameIndex: i
+                    )
+                }
+
                 try await Task.sleep(nanoseconds: 300_000_000)
             } catch {
                 print("Ошибка при серии: \(error)")
                 break
             }
         }
+
+        // Финальный срез, если серия не кратна 100
+        let completed = burstProgress
+        if completed > 0 && completed % 100 != 0 {
+            let finalSnapshot = metadataProvider?()
+            try? saveMetadata(
+                finalSnapshot,
+                to: folderURL,
+                fileName: "session_meta_final.json",
+                frameIndex: completed
+            )
+        }
+
         isBursting = false
     }
 
@@ -132,21 +169,30 @@ final class AstrophotographyViewModel: ObservableObject {
         print("Сохранено: \(folderURL.lastPathComponent)/\(fileName)")
     }
 
-    private func saveMetadata(_ metadata: [String: Any]?, to folderURL: URL) throws {
-        guard var meta = metadata else { return }
-
+    private func saveMetadata(
+        _ metadata: [String: Any]?,
+        to folderURL: URL,
+        fileName: String,
+        frameIndex: Int
+    ) throws {
+        var meta = metadata ?? [:]
+        meta["frame_index"] = frameIndex
         meta["camera"] = [
             "iso": iso,
             "shutter_sec": shutterSpeedSeconds,
             "burst_count": Int(burstCount)
         ]
 
+        if meta["timestamp"] == nil {
+            meta["timestamp"] = ISO8601DateFormatter().string(from: Date())
+        }
+
         let data = try JSONSerialization.data(
             withJSONObject: meta,
             options: [.prettyPrinted, .sortedKeys]
         )
-        let fileURL = folderURL.appendingPathComponent("session_meta.json")
+        let fileURL = folderURL.appendingPathComponent(fileName)
         try data.write(to: fileURL)
-        print("Сохранены метаданные: \(fileURL.lastPathComponent)")
+        print("Сохранены метаданные: \(fileName) (frame \(frameIndex))")
     }
 }

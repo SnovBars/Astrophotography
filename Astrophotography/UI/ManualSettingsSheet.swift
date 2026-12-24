@@ -47,10 +47,14 @@ struct ManualSettingsSheet: View {
                         .foregroundStyle(.secondary)
                     Slider(
                         value: $viewModel.burstCount,
-                        in: 1...100,
+                        in: 1...1000,
                         step: 1
                     )
                     .tint(.yellow)
+
+                    Text("Макс. 1000. Метаданные датчиков сохраняются каждые 100 кадров.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 // Название сессии

@@ -166,8 +166,12 @@ struct CameraView: View {
     private var shutterButton: some View {
         Button {
             focusManager.lockCurrent {
-                let metadata = sensorMonitor.makeMetadata()
-                Task { await viewModel.startBurstCapture(metadata: metadata) }
+                let monitor = sensorMonitor
+                Task {
+                    await viewModel.startBurstCapture(metadataProvider: {
+                        monitor.makeMetadata()
+                    })
+                }
             }
         } label: {
             ZStack {
