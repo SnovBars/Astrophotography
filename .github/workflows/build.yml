@@ -12,7 +12,7 @@ jobs:
   # ЗАДАЧА 1: Сборка .ipa для установки на реальный iPhone
   # ---------------------------------------------------------
   build-ipa:
-    runs-on: macos-15   # стабильный раннер, Xcode из образа
+    runs-on: macos-26   # стабильный раннер, Xcode из образа
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
